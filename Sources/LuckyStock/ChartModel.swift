@@ -83,10 +83,18 @@ final class ChartModel {
                 if candles != c { withTransaction(t) { candles = c; indicators = ind } }
             case .minute:
                 if sym.hasPrefix("us") {
-                    let bars = await Task.detached(priority: .userInitiated) {
+                    var bars = await Task.detached(priority: .userInitiated) {
                         (try? await MarketService.intraday24h(sym)) ?? []
                     }.value
                     guard sym == symbol else { return }
+                    // Chart sources lag by a minute or more; pin the last bar to the newest trade.
+                    if let e = AppStore.shared.extQuotes[sym], let px = e.extPrice, let at = e.extTime,
+                       let last = bars.indices.last, at >= bars[last].time, at.timeIntervalSince(bars[last].time) < 600 {
+                        bars[last].close = px
+                        bars[last].high = max(bars[last].high, px)
+                        bars[last].low = min(bars[last].low, px)
+                        bars[last].interpolated = false
+                    }
                     if bars != intraday { withTransaction(t) { intraday = bars } }
                 } else {
                     let m = (try? await MarketService.minutes(symbol: sym, feedCode: fc)) ?? []

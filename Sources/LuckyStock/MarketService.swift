@@ -362,27 +362,53 @@ enum MarketService {
         return await mergeNasdaqOvernight(symbol, into: out)
     }
 
-    /// Robinhood leaves the current overnight session as interpolated placeholders; fill it with Nasdaq's 1-minute prints.
-    @concurrent private static func mergeNasdaqOvernight(_ symbol: String, into bars: [IntradayBar]) async -> [IntradayBar] {
-        let t = usTicker(symbol)
+    /// Nasdaq's CDN drops the shared connection when many chart requests arrive at once,
+    /// so requests go out one at a time and results are cached briefly.
+    private static let nasdaqSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 10
+        c.httpMaximumConnectionsPerHost = 1
+        c.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+                                   "Accept": "application/json, text/plain, */*"]
+        return URLSession(configuration: c)
+    }()
+
+    @concurrent private static func nasdaqPoints(_ t: String) async -> [(Date, Double)] {
+        if let hit = await NasdaqGate.shared.cached(t) { return hit }
+        await NasdaqGate.shared.acquire()
+        if let hit = await NasdaqGate.shared.cached(t) { await NasdaqGate.shared.release(); return hit }
         var points: [(Date, Double)] = []
-        for cls in ["stocks", "etf"] {
-            guard let url = URL(string: "https://api.nasdaq.com/api/quote/\(t)/chart?assetclass=\(cls)") else { continue }
-            var req = URLRequest(url: url)
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-            guard let (data, _) = try? await session.data(for: req),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let d = root["data"] as? [String: Any],
-                  let chart = d["chart"] as? [[String: Any]], !chart.isEmpty else { continue }
-            for p in chart {
-                guard let x = (p["x"] as? NSNumber)?.doubleValue, let y = (p["y"] as? NSNumber)?.doubleValue else { continue }
-                // Nasdaq encodes ET wall-clock time as if it were UTC.
-                let wall = Date(timeIntervalSince1970: x / 1000)
-                let real = wall.addingTimeInterval(-Double(USSession.et.secondsFromGMT(for: wall)))
-                points.append((real, y))
+        let classes = await NasdaqGate.shared.classOrder(t)
+        attempts: for attempt in 0..<2 {
+            for cls in classes {
+                guard let url = URL(string: "https://api.nasdaq.com/api/quote/\(t)/chart?assetclass=\(cls)") else { continue }
+                let data: Data
+                do { (data, _) = try await nasdaqSession.data(from: url) } catch {
+                    if attempt == 0 { try? await Task.sleep(for: .milliseconds(600)) }
+                    continue attempts
+                }
+                guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let d = root["data"] as? [String: Any],
+                      let chart = d["chart"] as? [[String: Any]], !chart.isEmpty else { continue }
+                for p in chart {
+                    guard let x = (p["x"] as? NSNumber)?.doubleValue, let y = (p["y"] as? NSNumber)?.doubleValue else { continue }
+                    // Nasdaq encodes ET wall-clock time as if it were UTC.
+                    let wall = Date(timeIntervalSince1970: x / 1000)
+                    points.append((wall.addingTimeInterval(-Double(USSession.et.secondsFromGMT(for: wall))), y))
+                }
+                await NasdaqGate.shared.remember(t, cls: cls)
+                break attempts
             }
             break
         }
+        await NasdaqGate.shared.store(t, points)
+        await NasdaqGate.shared.release()
+        return points
+    }
+
+    /// Robinhood leaves the current overnight session as interpolated placeholders; fill it with Nasdaq's 1-minute prints.
+    @concurrent private static func mergeNasdaqOvernight(_ symbol: String, into bars: [IntradayBar]) async -> [IntradayBar] {
+        let points = await nasdaqPoints(usTicker(symbol))
         guard !points.isEmpty else { return bars }
         var out = bars
         let firstPoint = points.first!.0
@@ -416,4 +442,27 @@ enum MarketService {
         for i in out.indices { out[i].index = i }
         return out
     }
+}
+
+/// Serializes Nasdaq requests and caches recent chart points per ticker.
+actor NasdaqGate {
+    static let shared = NasdaqGate()
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var cache: [String: (at: Date, points: [(Date, Double)])] = [:]
+    private var assetClass: [String: String] = [:]
+
+    func acquire() async {
+        if busy { await withCheckedContinuation { waiters.append($0) } } else { busy = true }
+    }
+    func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+    }
+    func cached(_ t: String) -> [(Date, Double)]? {
+        guard let c = cache[t], Date().timeIntervalSince(c.at) < 15 else { return nil }
+        return c.points
+    }
+    func store(_ t: String, _ points: [(Date, Double)]) { cache[t] = (Date(), points) }
+    func classOrder(_ t: String) -> [String] { assetClass[t] == "etf" ? ["etf", "stocks"] : ["stocks", "etf"] }
+    func remember(_ t: String, cls: String) { assetClass[t] = cls }
 }
