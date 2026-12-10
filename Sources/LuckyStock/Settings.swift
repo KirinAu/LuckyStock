@@ -352,6 +352,16 @@ struct GeneralSettings: View {
                         }
                     }) { v in withAnimation(Motion.spring) { store.aiAutoScope = v } }
                 }
+                row(L.t("持仓汇总", "Holdings totals"), L.t("按币种分开显示，或按实时汇率折合成一种货币", "Per currency, or converted at live rates")) {
+                    PillTabs(items: PortfolioCurrency.allCases, selection: store.portfolioCurrency, label: {
+                        switch $0 {
+                        case .separate: return L.t("分币种", "Per currency")
+                        case .cny: return L.t("折合 ¥", "In ¥")
+                        case .usd: return L.t("折合 $", "In $")
+                        case .hkd: return L.t("折合 HK$", "In HK$")
+                        }
+                    }) { v in withAnimation(Motion.spring) { store.portfolioCurrency = v } }
+                }
                 row(L.t("灵动岛内容", "Island content"), L.t("轮播自选，或今日持仓盈亏", "Rotate tickers or today's P&L")) {
                     PillTabs(items: IslandMode.allCases, selection: store.islandMode,
                              label: { $0 == .rotate ? L.t("轮播行情", "Tickers") : L.t("今日盈亏", "Today P&L") }) { v in withAnimation(Motion.spring) { store.islandMode = v } }

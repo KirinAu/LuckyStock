@@ -17,6 +17,7 @@ final class AppStore {
     var islandSymbols: [String] { didSet { save() } }
     /// Which symbols get the automatic AI analysis at the US regular-session open.
     var aiAutoScope: AIAutoScope { didSet { save() } }
+    var portfolioCurrency: PortfolioCurrency { didSet { save() } }
     var showIsland: Bool { didSet { save(); IslandController.shared.setVisible(showIsland) } }
     var llm: LLMConfig { didSet { save() } }
     var apiKey: String { didSet { Keychain.set(apiKey, for: "llm-api-key") } }
@@ -66,6 +67,7 @@ final class AppStore {
         islandMode = decode("islandMode", .rotate)
         islandSymbols = decode("islandSymbols", [String]())
         aiAutoScope = decode("aiAutoScope", AIAutoScope.watchlist)
+        portfolioCurrency = decode("portfolioCurrency", PortfolioCurrency.separate)
         showIsland = decode("showIsland", true)
         llm = decode("llm", LLMConfig())
         apiKey = Keychain.get("llm-api-key")
@@ -97,6 +99,7 @@ final class AppStore {
         enc(islandMode, "islandMode")
         enc(islandSymbols, "islandSymbols")
         enc(aiAutoScope, "aiAutoScope")
+        enc(portfolioCurrency, "portfolioCurrency")
         enc(showIsland, "showIsland")
         enc(llm, "llm")
     }
@@ -177,6 +180,35 @@ final class AppStore {
         var pnl: Double { value - cost }
         var pnlPercent: Double { cost > 0 ? pnl / cost * 100 : 0 }
         var dayPercent: Double { (value - dayPnL) > 0 ? dayPnL / (value - dayPnL) * 100 : 0 }
+    }
+
+    struct CurrencyTotal: Identifiable {
+        var currency: String
+        var summary: PortfolioSummary
+        var id: String { currency }
+    }
+
+    /// Holdings totals as chosen in settings: one row per currency, or one converted row.
+    var portfolioTotals: [CurrencyTotal] {
+        if let target = portfolioCurrency.code {
+            let k = 1 / (fx[target] ?? 1)
+            var s = portfolio
+            s.value *= k; s.cost *= k; s.dayPnL *= k
+            return [CurrencyTotal(currency: target, summary: s)]
+        }
+        var order: [String] = []
+        var sums: [String: PortfolioSummary] = [:]
+        for h in holdings {
+            guard let d = display(h.symbol) else { continue }
+            let c = h.market.currency
+            if sums[c] == nil { order.append(c); sums[c] = PortfolioSummary() }
+            sums[c]!.value += d.price * h.shares
+            sums[c]!.cost += h.cost * h.shares
+            sums[c]!.dayPnL += d.change * h.shares
+        }
+        // Largest position first (compared in CNY).
+        return order.map { CurrencyTotal(currency: $0, summary: sums[$0]!) }
+            .sorted { $0.summary.value * (fx[$0.currency] ?? 1) > $1.summary.value * (fx[$1.currency] ?? 1) }
     }
 
     /// Totals converted to CNY.

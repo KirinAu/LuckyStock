@@ -141,6 +141,15 @@ enum AIAutoScope: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// How holdings totals are shown: per currency, or everything converted into one currency.
+enum PortfolioCurrency: String, Codable, CaseIterable, Identifiable {
+    case separate, cny, usd, hkd
+    var id: String { rawValue }
+    var code: String? {
+        switch self { case .separate: nil; case .cny: "CNY"; case .usd: "USD"; case .hkd: "HKD" }
+    }
+}
+
 enum IslandMode: String, Codable, CaseIterable, Identifiable {
     case rotate, portfolio
     var id: String { rawValue }

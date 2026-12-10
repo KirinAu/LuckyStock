@@ -285,20 +285,27 @@ struct PositionsPanel: View {
 
     var body: some View {
         let L = store.L
-        let p = store.portfolio
+        let totals = store.portfolioTotals
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 22) {
                 Text(L.t("持仓", "Positions")).font(Typo.ui(13, .semibold)).foregroundStyle(Theme.text1)
-                summary(L.t("总资产 (CNY)", "Equity (CNY)"), Fmt.money(p.value, currency: "CNY"), Theme.text1)
-                summary(L.t("今日盈亏", "Today"), Fmt.money(p.dayPnL, currency: "CNY") + "  " + Fmt.percent(p.dayPercent), store.color(for: p.dayPnL))
-                summary(L.t("持仓盈亏", "Unrealized"), Fmt.money(p.pnl, currency: "CNY") + "  " + Fmt.percent(p.pnlPercent), store.color(for: p.pnl))
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(totals) { t in
+                        let p = t.summary, c = t.currency
+                        HStack(spacing: 22) {
+                            summary(L.t("总资产", "Equity") + " (\(c))", Fmt.money(p.value, currency: c), Theme.text1)
+                            summary(L.t("今日盈亏", "Today"), Fmt.money(p.dayPnL, currency: c) + "  " + Fmt.percent(p.dayPercent), store.color(for: p.dayPnL))
+                            summary(L.t("持仓盈亏", "Unrealized"), Fmt.money(p.pnl, currency: c) + "  " + Fmt.percent(p.pnlPercent), store.color(for: p.pnl))
+                        }
+                    }
+                }
                 Spacer()
                 SecondaryButton(title: L.t("管理持仓", "Manage"), icon: "slider.horizontal.3", height: 26) {
                     ui.settingsTab = .watchlist
                     withAnimation(Motion.spring) { ui.showSettings = true }
                 }
             }
-            .padding(.horizontal, 20).frame(height: 46)
+            .padding(.horizontal, 20).padding(.vertical, 10).frame(minHeight: 46)
             Hairline()
 
             HStack(spacing: 0) {
@@ -315,7 +322,7 @@ struct PositionsPanel: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
-                    ForEach(store.holdings) { h in row(h, total: p.value) }
+                    ForEach(store.holdings) { h in row(h, total: store.portfolio.value) }
                     if store.holdings.isEmpty {
                         Text(L.t("还没有持仓。点「管理持仓」录入数量和成本价。", "No positions. Use Manage to add quantity & cost."))
                             .font(Typo.label).foregroundStyle(Theme.text3).padding(.top, 30)

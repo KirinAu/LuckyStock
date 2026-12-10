@@ -325,10 +325,11 @@ struct IslandCompactView: View {
     }
 
     private var portfolioCompact: some View {
-        let p = store.portfolio
+        let t = store.portfolioTotals.first
+        let p = t?.summary ?? AppStore.PortfolioSummary(), cur = t?.currency ?? "CNY"
         let color = store.color(for: p.dayPnL)
         let label = Text(store.L.t("今日", "Today")).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text2)
-        let value = Text(Fmt.money(p.dayPnL, currency: "CNY")).font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(color)
+        let value = Text(Fmt.money(p.dayPnL, currency: cur)).font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(color)
         let pct = Text(Fmt.percent(p.dayPercent)).font(.system(size: 11.5, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(color)
         return Group {
             if state.hasNotch {
@@ -358,7 +359,7 @@ struct IslandExpandedView: View {
 
     var body: some View {
         let L = store.L
-        let p = store.portfolio
+        let totals = store.portfolioTotals
         let rows = store.islandRows
         VStack(spacing: 0) {
             if state.hasNotch { Color.clear.frame(height: state.barHeight) }
@@ -368,9 +369,11 @@ struct IslandExpandedView: View {
                     Text(store.holdings.isEmpty ? L.t("自选", "Watchlist") : L.t("持仓总值", "Portfolio"))
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text2)
                     if !store.holdings.isEmpty {
-                        Text(Fmt.money(p.value, currency: "CNY"))
-                            .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.white)
+                        ForEach(totals) { t in
+                            Text(Fmt.money(t.summary.value, currency: t.currency))
+                                .font(.system(size: totals.count > 1 ? 17 : 22, weight: .bold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(.white)
+                        }
                     } else {
                         Text("\(store.watchlist.count) " + L.t("只股票", "symbols"))
                             .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(.white)
@@ -379,8 +382,11 @@ struct IslandExpandedView: View {
                 Spacer()
                 if !store.holdings.isEmpty {
                     VStack(alignment: .trailing, spacing: 3) {
-                        statLine(L.t("今日", "Today"), Fmt.money(p.dayPnL, currency: "CNY"), Fmt.percent(p.dayPercent), store.color(for: p.dayPnL))
-                        statLine(L.t("累计", "Total"), Fmt.money(p.pnl, currency: "CNY"), Fmt.percent(p.pnlPercent), store.color(for: p.pnl))
+                        ForEach(totals) { t in
+                            let p = t.summary
+                            statLine(L.t("今日", "Today"), Fmt.money(p.dayPnL, currency: t.currency), Fmt.percent(p.dayPercent), store.color(for: p.dayPnL))
+                            statLine(L.t("累计", "Total"), Fmt.money(p.pnl, currency: t.currency), Fmt.percent(p.pnlPercent), store.color(for: p.pnl))
+                        }
                     }
                 }
             }
