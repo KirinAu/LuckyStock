@@ -27,7 +27,19 @@ final class AppStore {
     var indexQuotes: [String: Quote] = [:]
     var usSession: USSession = USSession.at()
     var now = Date()
-    var fx: [String: Double] = ["CNY": 1, "USD": 7.2, "HKD": 0.92]
+    /// Rates to CNY; starts from the last fetched values so a failed fetch never falls back to stale constants.
+    var fx: [String: Double] = (UserDefaults.standard.dictionary(forKey: "fxToCNY") as? [String: Double]) ?? ["CNY": 1, "USD": 6.7, "HKD": 0.85]
+
+    func refreshFX() async {
+        let fresh = await MarketService.fxToCNY()
+        guard fresh.count > 1 else { return }  // fetch failed: keep the previous rates
+        var merged = fx
+        merged.merge(fresh) { _, new in new }
+        if merged != fx {
+            fx = merged
+            UserDefaults.standard.set(merged, forKey: "fxToCNY")
+        }
+    }
     var sparklines: [String: [Double]] = [:]
     var lastUpdated: Date?
     var networkError: String?
@@ -212,7 +224,7 @@ final class AppStore {
 
     func start() {
         Task {
-            fx = await MarketService.fxToCNY()
+            await refreshFX()
             await refreshQuotes()
             await refreshSparklines()
         }
@@ -227,10 +239,9 @@ final class AppStore {
                 self.tick += 1
                 await self.refreshQuotes()
                 AIStore.shared.checkAutoRun()
-                if self.tick % 60 == 0 {
-                    self.fx = await MarketService.fxToCNY()
-                    await self.refreshSparklines()
-                }
+                // Rates every ~5 minutes; sparklines on the slower cadence.
+                if self.tick % max(1, Int(300 / max(2, self.refreshInterval))) == 0 { await self.refreshFX() }
+                if self.tick % 60 == 0 { await self.refreshSparklines() }
             }
         }
     }
