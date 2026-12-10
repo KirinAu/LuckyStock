@@ -18,6 +18,16 @@
 
 LuckyStock 是我自己写的一个 macOS 菜单栏插件，主要用来盯美股，包括盘前、盘后和 23 小时交易制度下的夜盘。菜单栏正中间有一个"灵动岛"，平时轮播行情，鼠标移上去就展开持仓；点开主界面可以看行情、K 线、技术指标，以及 AI 多空研判。
 
+### 安装
+
+从 [Releases](https://github.com/KirinAu/LuckyStock/releases) 下载 `LuckyStock-x.y.z.dmg`，打开后把 LuckyStock 拖进「应用程序」。
+
+App 使用本地签名、没有经过 Apple 公证，第一次打开会被系统拦下：在「应用程序」里右键 LuckyStock →「打开」，或在终端执行：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/LuckyStock.app
+```
+
 ### 功能
 
 - **菜单栏灵动岛**
@@ -61,6 +71,8 @@ LuckyStock 是我自己写的一个 macOS 菜单栏插件，主要用来盯美�
 open dist/LuckyStock.app
 ```
 
+打包 DMG：`scripts/make_dmg.sh`，生成 `dist/LuckyStock-<版本号>.dmg`。
+
 构建脚本固定使用 macOS 26.5 SDK：macOS 27 SDK 中 SwiftUI 的宏插件只随 Xcode 提供。
 
 调试：`LUCKYSTOCK_ISLAND_OPEN=1 dist/LuckyStock.app/Contents/MacOS/LuckyStock` 可以让灵动岛保持展开。
@@ -70,6 +82,7 @@ open dist/LuckyStock.app
 ```
 Sources/LuckyStock/   源代码（SwiftUI + AppKit）
 scripts/make_icon.swift   App 图标生成
+scripts/make_dmg.sh   DMG 打包
 design/logo/          Logo 源文件（SVG / PNG）
 build.sh              打包脚本
 ```
@@ -79,6 +92,16 @@ build.sh              打包脚本
 ## English
 
 LuckyStock is a macOS menu-bar plugin I built for myself to follow US stocks, including pre-market, after-hours and the overnight session under the new 23-hour trading schedule. A "Dynamic Island" sits in the middle of the menu bar, cycling through tickers and expanding into your positions on hover. The main window has live quotes, candlestick charts, indicators and an AI bull/bear report.
+
+### Install
+
+Download `LuckyStock-x.y.z.dmg` from [Releases](https://github.com/KirinAu/LuckyStock/releases), open it and drag LuckyStock into Applications.
+
+The app is ad-hoc signed and not notarized, so macOS blocks the first launch: right-click LuckyStock in Applications → Open, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/LuckyStock.app
+```
 
 ### Features
 
@@ -123,6 +146,8 @@ Requires macOS 14+ and the Command Line Tools (Xcode is optional).
 open dist/LuckyStock.app
 ```
 
+To package a DMG: `scripts/make_dmg.sh` → `dist/LuckyStock-<version>.dmg`.
+
 The build script pins the macOS 26.5 SDK, because SwiftUI's macro plugin for the macOS 27 SDK ships only with Xcode.
 
 Debug: `LUCKYSTOCK_ISLAND_OPEN=1 dist/LuckyStock.app/Contents/MacOS/LuckyStock` keeps the island expanded.
@@ -132,6 +157,7 @@ Debug: `LUCKYSTOCK_ISLAND_OPEN=1 dist/LuckyStock.app/Contents/MacOS/LuckyStock` 
 ```
 Sources/LuckyStock/       source (SwiftUI + AppKit)
 scripts/make_icon.swift   app icon renderer
+scripts/make_dmg.sh       DMG packaging
 design/logo/              logo sources (SVG / PNG)
 build.sh                  packaging script
 ```
