@@ -130,6 +130,8 @@ enum LLMService {
 
 // MARK: - Analysis prompt & parsing
 
+enum PlanSide { case long, short, inconsistent }
+
 struct AnalysisResult {
     enum Verdict: String { case bullish, bearish, neutral }
     struct Factor: Identifiable { var id: String { key }; var key: String; var score: Double }
@@ -168,6 +170,7 @@ enum AnalysisPrompt {
         TARGETS: bull=<price>, base=<price>, bear=<price>
         PROB: bull=<int>, base=<int>, bear=<int>
         PLAN: entry=<price>, stop=<price>, take=<price>
+        PLAN direction follows VERDICT: BULLISH = long (stop < entry < take); BEARISH = short (take < entry < stop); NEUTRAL = the side you would trade, or a long plan.
         Scores: 50 is neutral, above 50 bullish for that factor, below 50 bearish. PROB must sum to 100.
         All prices are plain numbers without currency symbols. Targets are for the stated horizon.
         Then a blank line, then a concise markdown report with these sections (use ### headings):
@@ -268,5 +271,15 @@ enum AnalysisPrompt {
         guard let i = line.firstIndex(of: ":") ?? line.firstIndex(of: "：") else { return nil }
         let v = line[line.index(after: i)...].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "*", with: "")
         return v.isEmpty ? nil : v
+    }
+}
+
+extension AnalysisResult {
+    /// Direction implied by the plan's prices: a short has its stop above entry and target below.
+    var planSide: PlanSide? {
+        guard let e = plan["entry"], let s = plan["stop"], let t = plan["take"] else { return nil }
+        if s < e && e < t { return .long }
+        if t < e && e < s { return .short }
+        return .inconsistent
     }
 }

@@ -363,7 +363,13 @@ struct ReportVisuals: View {
             } else if running { ShimmerBlock(height: 172) }
 
             if result.supportValue != nil || result.resistanceValue != nil || !result.plan.isEmpty, candles.count > 5 {
-                ReportCard(title: L.t("关键价位", "Key levels"), trailing: L.t("近 60 日 · 情景推演", "60D · projection")) {
+                ReportCard(title: L.t("关键价位", "Key levels"), trailing: L.t("近 60 日 · ", "60D · ") + {
+                    switch result.planSide {
+                    case .long: return L.t("做多计划", "long plan")
+                    case .short: return L.t("做空计划", "short plan")
+                    default: return L.t("情景推演", "projection")
+                    }
+                }()) {
                     PriceMap(candles: candles, price: price, result: result, symbol: item.symbol)
                 }
                 .transition(.opacity.combined(with: .offset(y: 8)))
@@ -377,7 +383,14 @@ struct ReportVisuals: View {
             }
 
             if !result.plan.isEmpty {
-                ReportCard(title: L.t("交易计划", "Trade plan")) {
+                ReportCard(title: L.t("交易计划", "Trade plan"), trailing: {
+                    switch result.planSide {
+                    case .long: return L.t("做多 · 跌破止损离场", "Long · exit below stop")
+                    case .short: return L.t("做空 · 涨破止损离场", "Short · exit above stop")
+                    case .inconsistent: return L.t("⚠︎ 价位方向不一致", "⚠︎ Levels inconsistent")
+                    case nil: return nil
+                    }
+                }()) {
                     PlanStrip(result: result, symbol: item.symbol)
                 }
                 .transition(.opacity.combined(with: .offset(y: 8)))
