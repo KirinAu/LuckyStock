@@ -43,7 +43,7 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer()
-                Text("LuckyStock 2.0").font(Typo.caption).foregroundStyle(Theme.text3).padding(.horizontal, 10)
+                Text("LuckyStock " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")).font(Typo.caption).foregroundStyle(Theme.text3).padding(.horizontal, 10)
             }
             .padding(.vertical, 20).padding(.horizontal, 10)
             .frame(width: 190)
