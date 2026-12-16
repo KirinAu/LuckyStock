@@ -37,7 +37,7 @@ final class ChartModel {
         indicators = IndicatorSet(); dailyIndicators = IndicatorSet()
         endOffset = 0
         loadTask?.cancel()
-        loadTask = Task { await reload(silent: false) }
+        loadTask = Task { await reload(silent: await showCached(symbol)) }
     }
 
     func setPeriod(_ p: ChartPeriod) {
@@ -46,7 +46,35 @@ final class ChartModel {
         UserDefaults.standard.set(p.rawValue, forKey: "chartPeriod")
         endOffset = 0
         loadTask?.cancel()
-        loadTask = Task { await reload(silent: false) }
+        loadTask = Task { await reload(silent: await showCached(symbol)) }
+    }
+
+    /// Draws the locally saved history right away; returns whether the current period had any.
+    private func showCached(_ sym: String) async -> Bool {
+        let h = HistoryStore.shared
+        let per = period
+        let daily = await h.cached(sym, .day)
+        let (dInd, other, oInd): (IndicatorSet, [Candle], IndicatorSet) = await Task.detached(priority: .userInitiated) {
+            let other = per == .week || per == .month ? await h.cached(sym, per) : []
+            return (IndicatorSet.compute(daily), other, other.isEmpty ? IndicatorSet() : IndicatorSet.compute(other))
+        }.value
+        let bars = per == .minute && sym.hasPrefix("us") ? await h.cachedIntraday(sym) : []
+        let pts = per == .minute && !sym.hasPrefix("us") ? await h.cachedMinutes(sym) : []
+        guard sym == symbol, per == period, !Task.isCancelled else { return false }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) {
+            if !daily.isEmpty, dailyCandles.isEmpty { dailyCandles = daily; dailyIndicators = dInd }
+            switch per {
+            case .day: if !daily.isEmpty { candles = daily; indicators = dInd }
+            case .week, .month: if !other.isEmpty { candles = other; indicators = oInd }
+            case .minute: if !bars.isEmpty, intraday.isEmpty { intraday = bars }; if !pts.isEmpty, minutes.isEmpty { minutes = pts }
+            }
+        }
+        switch per {
+        case .day: return !daily.isEmpty
+        case .week, .month: return !other.isEmpty
+        case .minute: return !bars.isEmpty || !pts.isEmpty
+        }
     }
 
     func reload(silent: Bool) async {
@@ -61,13 +89,15 @@ final class ChartModel {
         defer { if !silent { loading = false } }
         do {
             // Daily data is always kept for the indicator panel and AI.
-            let daily = try await MarketService.candles(symbol: sym, feedCode: fc, period: .day, count: 320)
+            let daily = try await HistoryStore.shared.candles(sym, feedCode: fc, period: .day)
             guard sym == symbol else { return }
             var t = Transaction(); t.disablesAnimations = true
             if daily != dailyCandles {
+                let ind = await Task.detached(priority: .userInitiated) { IndicatorSet.compute(daily) }.value
+                guard sym == symbol else { return }
                 withTransaction(t) {
                     dailyCandles = daily
-                    dailyIndicators = IndicatorSet.compute(daily)
+                    dailyIndicators = ind
                 }
             }
             switch period {
@@ -76,7 +106,7 @@ final class ChartModel {
             case .week, .month:
                 let per = period
                 let (c, ind) = try await Task.detached(priority: .userInitiated) {
-                    let c = try await MarketService.candles(symbol: sym, feedCode: fc, period: per, count: 320)
+                    let c = try await HistoryStore.shared.candles(sym, feedCode: fc, period: per)
                     return (c, IndicatorSet.compute(c))
                 }.value
                 guard sym == symbol else { return }
@@ -95,11 +125,17 @@ final class ChartModel {
                         bars[last].low = min(bars[last].low, px)
                         bars[last].interpolated = false
                     }
-                    if bars != intraday { withTransaction(t) { intraday = bars } }
+                    if bars != intraday {
+                        withTransaction(t) { intraday = bars }
+                        await HistoryStore.shared.saveIntraday(sym, bars)
+                    }
                 } else {
                     let m = (try? await MarketService.minutes(symbol: sym, feedCode: fc)) ?? []
                     guard sym == symbol else { return }
-                    if m != minutes { withTransaction(t) { minutes = m } }
+                    if m != minutes {
+                        withTransaction(t) { minutes = m }
+                        await HistoryStore.shared.saveMinutes(sym, m)
+                    }
                 }
             }
             if error != nil { error = nil }

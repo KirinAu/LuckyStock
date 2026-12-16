@@ -110,7 +110,7 @@ final class AIStore {
                 if entries[item.symbol]?.running == true { autoQueue.removeAll { $0 == item.symbol }; continue }
                 let sym = item.symbol
                 let data: ([Candle], IndicatorSet)? = await Task.detached(priority: .utility) {
-                    guard let c = try? await MarketService.candles(symbol: sym, feedCode: nil, period: .day, count: 320),
+                    guard let c = try? await HistoryStore.shared.candles(sym, feedCode: nil, period: .day),
                           c.count > 20 else { return nil }
                     return (c, IndicatorSet.compute(c))
                 }.value

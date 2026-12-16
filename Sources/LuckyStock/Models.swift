@@ -72,7 +72,7 @@ struct Quote: Equatable {
     var isUp: Bool { change >= 0 }
 }
 
-struct Candle: Identifiable, Equatable {
+struct Candle: Identifiable, Equatable, Codable {
     var id: Int { index }
     var index: Int
     var date: String
@@ -85,7 +85,7 @@ struct Candle: Identifiable, Equatable {
     var isUp: Bool { close >= open }
 }
 
-struct MinutePoint: Identifiable, Equatable {
+struct MinutePoint: Identifiable, Equatable, Codable {
     var id: Int { index }
     var index: Int
     var time: String
@@ -157,7 +157,7 @@ enum IslandMode: String, Codable, CaseIterable, Identifiable {
 
 // MARK: - US extended hours
 
-enum USSession: String, Equatable {
+enum USSession: String, Equatable, Codable {
     case overnight, pre, regular, post, pause, closed
 
     static let et = TimeZone(identifier: "America/New_York")!
@@ -239,7 +239,7 @@ extension ExtQuote: Equatable {
     }
 }
 
-struct IntradayBar: Identifiable, Equatable {
+struct IntradayBar: Identifiable, Equatable, Codable {
     var id: Int { index }
     var index: Int
     var time: Date

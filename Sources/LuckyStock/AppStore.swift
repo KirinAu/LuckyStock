@@ -232,6 +232,8 @@ final class AppStore {
             watchlist.append(WatchItem(symbol: r.symbol, name: r.name))
         }
         Task { await refreshQuotes() }
+        // Download its full history in the background so the chart opens instantly.
+        Task.detached(priority: .utility) { await HistoryStore.shared.prefetch([r.symbol]) }
     }
 
     func remove(_ symbol: String) {
@@ -239,6 +241,16 @@ final class AppStore {
             watchlist.removeAll { $0.symbol == symbol }
             islandSymbols.removeAll { $0 == symbol }
             if selectedSymbol == symbol { selectedSymbol = watchlist.first?.symbol }
+        }
+        Task.detached(priority: .utility) { await HistoryStore.shared.remove(symbol) }
+    }
+
+    /// Tops up the saved history of every watched symbol (full download for ones not saved yet).
+    func syncHistory() {
+        let syms = watchlist.map(\.symbol)
+        Task.detached(priority: .utility) {
+            await HistoryStore.shared.prune(keeping: Set(syms))
+            await HistoryStore.shared.prefetch(syms)
         }
     }
 
@@ -259,6 +271,7 @@ final class AppStore {
             await refreshFX()
             await refreshQuotes()
             await refreshSparklines()
+            syncHistory()
         }
         restartTimer()
     }
@@ -274,6 +287,8 @@ final class AppStore {
                 // Rates every ~5 minutes; sparklines on the slower cadence.
                 if self.tick % max(1, Int(300 / max(2, self.refreshInterval))) == 0 { await self.refreshFX() }
                 if self.tick % 60 == 0 { await self.refreshSparklines() }
+                // Hourly: keep every symbol's saved history current.
+                if self.tick % max(1, Int(3600 / max(2, self.refreshInterval))) == 0 { self.syncHistory() }
             }
         }
     }
@@ -340,8 +355,8 @@ final class AppStore {
                     if let m = try? await MarketService.minutes(symbol: item.symbol, feedCode: fc), m.count > 5 {
                         return (item.symbol, m.map(\.price))
                     }
-                    let c = (try? await MarketService.candles(symbol: item.symbol, feedCode: fc, period: .day, count: 30)) ?? []
-                    return (item.symbol, c.map(\.close))
+                    let c = (try? await HistoryStore.shared.candles(item.symbol, feedCode: fc, period: .day)) ?? []
+                    return (item.symbol, c.suffix(30).map(\.close))
                 }
             }
             for await (sym, vals) in group where !vals.isEmpty {
