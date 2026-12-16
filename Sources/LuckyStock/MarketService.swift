@@ -331,12 +331,14 @@ enum MarketService {
             let regular = num(sec?["lastSalePrice"])
             let status = (d["marketStatus"] as? String ?? "").lowercased()
             let isOpen = status.contains("open") && !status.contains("pre") && !status.contains("after")
+            // Nasdaq has no overnight prints: outside pre/after it reports the regular close as "Closed".
+            let isExt = status.contains("pre") || status.contains("after")
             let base = regular ?? price
             return ExtQuote(symbol: symbol,
                             lastRegular: isOpen ? price : base,
                             prevClose: base - (num(sec?["netChange"]) ?? 0),
-                            extPrice: isOpen ? nil : price,
-                            extTime: isOpen ? nil : Date(),
+                            extPrice: isExt ? price : nil,
+                            extTime: isExt ? Date() : nil,
                             bid: num(p["bidPrice"]), ask: num(p["askPrice"]), updated: Date())
         }
         return nil

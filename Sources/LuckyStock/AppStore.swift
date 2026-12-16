@@ -287,32 +287,46 @@ final class AppStore {
         let sess = USSession.at(t)
         if sess != usSession { usSession = sess }
         async let extTask = MarketService.extQuotes(syms)
-        do {
-            let q = try await MarketService.quotes(syms + AppStore.indexSymbols)
-            let ext = await extTask
-            // Data updates are applied instantly (no animation).
-            var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) {
-                var newIndex = indexQuotes, newQuotes = quotes, newExt = extQuotes
-                for (k, v) in q {
-                    if AppStore.indexSymbols.contains(k) { newIndex[k] = v }
-                    if syms.contains(k) { newQuotes[k] = v }
-                }
-                for (k, v) in ext { newExt[k] = v }
-                // Assign only on real change: every write notifies all observing views.
-                if newIndex != indexQuotes { indexQuotes = newIndex }
-                if newQuotes != quotes { quotes = newQuotes }
-                if newExt != extQuotes { extQuotes = newExt }
-                lastUpdated = Date()
-                if networkError != nil { networkError = nil }
+        // The two feeds are independent: a failed regular quote must not hold back the 23h price.
+        var q: [String: Quote] = [:]
+        var failure: String?
+        do { q = try await MarketService.quotes(syms + AppStore.indexSymbols) }
+        catch { failure = error.localizedDescription }
+        let ext = await extTask
+        // Data updates are applied instantly (no animation).
+        var tx = Transaction(); tx.disablesAnimations = true
+        withTransaction(tx) {
+            var newIndex = indexQuotes, newQuotes = quotes, newExt = extQuotes
+            for (k, v) in q {
+                if AppStore.indexSymbols.contains(k) { newIndex[k] = v }
+                if syms.contains(k) { newQuotes[k] = v }
             }
-            // Keep stored names in sync with the feed.
-            for (i, item) in watchlist.enumerated() {
-                if let n = q[item.symbol]?.name, !n.isEmpty, n != item.name, !item.symbol.hasPrefix("us") || item.name.isEmpty { watchlist[i].name = n }
-            }
-        } catch {
-            networkError = error.localizedDescription
+            for (k, v) in ext { newExt[k] = AppStore.merge(old: newExt[k], new: v) }
+            // Assign only on real change: every write notifies all observing views.
+            if newIndex != indexQuotes { indexQuotes = newIndex }
+            if newQuotes != quotes { quotes = newQuotes }
+            if newExt != extQuotes { extQuotes = newExt }
+            if failure == nil || !ext.isEmpty { lastUpdated = Date() }
+            if networkError != failure { networkError = failure }
         }
+        // Keep stored names in sync with the feed.
+        for (i, item) in watchlist.enumerated() {
+            if let n = q[item.symbol]?.name, !n.isEmpty, n != item.name, !item.symbol.hasPrefix("us") || item.name.isEmpty { watchlist[i].name = n }
+        }
+    }
+
+    /// Never replace a newer extended-hours print with an older one or with none
+    /// (a fallback source answering for a failed request has no overnight prints).
+    static func merge(old: ExtQuote?, new: ExtQuote) -> ExtQuote {
+        guard let old, let oldPx = old.extPrice, let oldT = old.extTime,
+              new.updated.timeIntervalSince(oldT) < 6 * 3600 else { return new }
+        if new.extPrice == nil || (new.extTime ?? .distantPast) < oldT {
+            var m = new
+            m.extPrice = oldPx
+            m.extTime = oldT
+            return m
+        }
+        return new
     }
 
     func refreshSparklines() async {
